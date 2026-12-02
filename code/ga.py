@@ -139,11 +139,11 @@ class SimpleGA:
                 break
 
             # --- 生成下一代 ---
-            new_pop = [pop[i_best].copy()] if self.elite >= 1 else []
-            if self.elite >= 2:
-                order = np.argsort(-fits)
-                for j in order[:self.elite]:
-                    new_pop.append(pop[j].copy())
+            # Keep exactly elite population slots. The previous code inserted
+            # the best once and then inserted top-k again, giving SimpleGA elite+1
+            # survivors while DGA retained exactly elite.
+            order = np.argsort(-fits)
+            new_pop = [pop[j].copy() for j in order[:max(0, self.elite)]]
             while len(new_pop) < self.pop_size:
                 p1 = tournament(pop, fits, self.tk, rng)
                 p2 = tournament(pop, fits, self.tk, rng)
@@ -206,9 +206,33 @@ class DiploidGA(SimpleGA):
 
     # ---- 双倍体专用算子 ----
     def _meiosis(self, a: np.ndarray, b: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-        """减数分裂：每个位点以 0.5 概率从 A 链或 B 链取等位基因，形成配子。"""
-        take_b = rng.random(a.size) < 0.5
-        return np.where(take_b, b, a).copy()
+        """减数分裂：随机选择起始同源链，并以 pc 概率发生一次交叉。
+
+        交叉点之后切换到另一条同源链，产生连续片段重组的单倍体配子。
+        """
+        if a.shape != b.shape:
+            raise ValueError("同源染色体 A、B 的形状必须一致")
+        if a.size < 2 or rng.random() >= self.pc:
+            return (a if rng.random() < 0.5 else b).copy()
+        point = int(rng.integers(1, a.size))
+        first, second = (a, b) if rng.random() < 0.5 else (b, a)
+        return np.concatenate((first[:point], second[point:])).astype(np.int8, copy=False)
+
+    def _inherit_dominance(self, f1: np.ndarray, f2: np.ndarray,
+                           rng: np.random.Generator, reciprocal: bool = False) -> np.ndarray:
+        """从双亲继承显性方向位 F；有 pc 概率在双亲 F 串间单点重组。
+
+        F 描述子代 A/B 两条链的表达方向，因此作为独立的调控位串，
+        在两个亲本的 F 串之间进行重组；第二个子代采用互补方向。
+        """
+        if f1.shape != f2.shape:
+            raise ValueError("双亲显性位串 F 的形状必须一致")
+        if f1.size < 2 or rng.random() >= self.pc:
+            source = f2 if reciprocal else f1
+            return source.copy()
+        point = int(rng.integers(1, f1.size))
+        left, right = (f2, f1) if reciprocal else (f1, f2)
+        return np.concatenate((left[:point], right[point:])).astype(np.int8, copy=False)
 
     def _dominant_flip(self, a: np.ndarray, b: np.ndarray, f: np.ndarray,
                        rng: np.random.Generator) -> None:
@@ -228,13 +252,15 @@ class DiploidGA(SimpleGA):
         """两个亲本 → 两个二倍体子代：减数分裂 → 配子融合 → 变异 → 显性翻转。"""
         a1, b1, f1 = p1
         a2, b2, f2 = p2
-        g1 = self._mutate(self._meiosis(a1, b1, rng), rng)
-        g2 = self._mutate(self._meiosis(a1, b1, rng), rng)
-        g3 = self._mutate(self._meiosis(a2, b2, rng), rng)
-        g4 = self._mutate(self._meiosis(a2, b2, rng), rng)
 
-        c1 = (g1.copy(), g2.copy(), f1.copy())      # 子代 1：显性标记继承自亲本 1
-        c2 = (g3.copy(), g4.copy(), f2.copy())      # 子代 2：显性标记继承自亲本 2
+        # 每个子代各由双亲提供一个配子，确保发生真正的双亲遗传。
+        g11 = self._mutate(self._meiosis(a1, b1, rng), rng)
+        g12 = self._mutate(self._meiosis(a2, b2, rng), rng)
+        g21 = self._mutate(self._meiosis(a1, b1, rng), rng)
+        g22 = self._mutate(self._meiosis(a2, b2, rng), rng)
+
+        c1 = (g11, g12, self._inherit_dominance(f1, f2, rng))
+        c2 = (g21, g22, self._inherit_dominance(f1, f2, rng, reciprocal=True))
         self._dominant_flip(*c1, rng)
         self._dominant_flip(*c2, rng)
         return c1, c2

@@ -155,8 +155,13 @@ def exp_dynamic(prob) -> Dict:
 
         # --- 参考可达覆盖率：用不同种子、更长代数独立跑出的最好结果 ---
         # 作为“失效后预算内可达水平”的参考，避免把物理上不可能恢复的目标当成判据
-        ref = max(SimpleGA(gens=500).run(prob, seed=run_seed + 101, dyn=dyn)["best_coverage"],
-                  DiploidGA(gens=500).run(prob, seed=run_seed + 102, dyn=dyn)["best_coverage"])
+        # Reference must use the post-failure availability mask. Using the
+        # intact network here made the recovery target physically unattainable.
+        dyn_ref = dyn.copy()
+        for i in fail_idx:
+            dyn_ref[i] = 0
+        ref = max(SimpleGA(gens=500).run(prob, seed=run_seed + 101, dyn=dyn_ref)["best_coverage"],
+                  DiploidGA(gens=500).run(prob, seed=run_seed + 102, dyn=dyn_ref)["best_coverage"])
 
         # --- 阶段 2：注入失效事件，从“失效前的解”热启动继续演化 ---
         # 热启动 = 只把失效前最优个体注入种群（其余个体重新随机探索），
@@ -177,7 +182,9 @@ def exp_dynamic(prob) -> Dict:
             recover = res["recover_gen"]
             # 恢复代价：阶段 1 失效前演化 + 阶段 2 失效后演化，统一按适应度评估次数计
             pre_cost = C.POP * (C.FAIL_GEN + 1)
-            eval_cost = (pre_cost + C.POP * recover) if recover is not None else None
+            # recover is a zero-based generation index; generations 0..recover
+            # have all been evaluated, hence recover+1 population evaluations.
+            eval_cost = (pre_cost + C.POP * (recover + 1)) if recover is not None else None
             results[algo][-1].update({"final": res["best_coverage"],
                                       "recover": recover,
                                       "recover_strict": res["recover_gen_strict"],
@@ -197,19 +204,24 @@ def exp_dynamic(prob) -> Dict:
 
         # 完全重启基线：同样代数预算下从头重新初始化并演化
         alg = SimpleGA(gens=C.RECOVER_GENS)
+        alg.ref_coverage = float(ref)
         t0 = time.perf_counter()
         res = alg.run(prob, seed=run_seed + 1, dyn=dyn, fail_idx=fail_idx)
         dt = time.perf_counter() - t0
         results["RESTART"].append({"before": -1.0, "broken": -1.0,
                                    "final": res["best_coverage"],
-                                   "recover": None, "recover_strict": None,
+                                   "recover": res["recover_gen"], "recover_strict": res["recover_gen_strict"],
                                    "pre_cost": 0.0,
-                                   "eval_cost": float(C.POP * C.RECOVER_GENS + C.POP),
+                                   "eval_cost": (C.POP * (res["recover_gen"] + 1)
+                                                 if res["recover_gen"] is not None else
+                                                 C.POP * (C.RECOVER_GENS + 1)),
                                    "time": dt})
         curves["RESTART"].append(res["history"]["gens_best"])
         detail_rows.append({"algorithm": "RESTART", "seed": s, "n_fail": len(fail_idx),
-                            "recover_gen": "", "recover_gen_strict": "",
-                            "eval_cost": C.POP * (C.RECOVER_GENS + 1),
+                            "recover_gen": res["recover_gen"] if res["recover_gen"] is not None else ">%d" % C.RECOVER_GENS,
+                            "recover_gen_strict": res["recover_gen_strict"] if res["recover_gen_strict"] is not None else ">%d" % C.RECOVER_GENS,
+                            "eval_cost": (C.POP * (res["recover_gen"] + 1)
+                                          if res["recover_gen"] is not None else C.POP * (C.RECOVER_GENS + 1)),
                             "final_coverage": round(res["best_coverage"], 6),
                             "broken_coverage": "", "broken_loss": "",
                             "ref_coverage": "", "time_s": round(dt, 3)})

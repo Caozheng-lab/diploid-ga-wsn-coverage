@@ -78,7 +78,7 @@ def exp_static(prob) -> Dict:
             cvg.append(gen_to_best(res["history"]["best"], final))
             tms.append(dt)
             divs.append(float(res["history"]["div"][-1]))
-            feas.append(1.0)                     # 精英保留 + 罚函数 ⇒ 全部运行均可行
+            feas.append(float(prob.over_budget(res["best_x"]) == 0))
             best_curve.append(res["history"]["best"])
             div_curve.append(res["history"]["div"])
             rows.append({"algorithm": algo, "seed": s, "coverage": round(final, 6),

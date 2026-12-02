@@ -41,9 +41,15 @@ class WSNProblem:
         return max(0, int(np.sum(xs)) - C.K_BUDGET)
 
     def fitness(self, xs: Sequence[int]) -> float:
-        """带罚函数的适应度：越界解必然劣于任何可行解。"""
+        """硬约束适应度：任意超预算解都严格劣于任意可行解。
+
+        覆盖率位于 [0, 1]。对不可行解施加至少 1.0 的固定惩罚，
+        再按超额节点数追加惩罚，避免固定小罚系数导致高覆盖的超预算解
+        反而胜过低覆盖的可行解。
+        """
         raw = self.coverage_of(xs)
-        return raw - C.PENALTY * self.over_budget(xs) / C.K_BUDGET
+        excess = self.over_budget(xs)
+        return raw if excess == 0 else raw - 1.0 - excess
 
 
 def build_problem(seed: int = C.DATA_SEED, R: float = C.R_SENSE) -> WSNProblem:

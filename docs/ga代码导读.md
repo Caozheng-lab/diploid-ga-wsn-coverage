@@ -114,15 +114,11 @@ for 每一代 g（114 行开始）
 ### 精英保留的实现（第 142–146 行）—— 有个小坑要理解
 
 ```python
-new_pop = [pop[i_best].copy()] if self.elite >= 1 else []
-if self.elite >= 2:
-    order = np.argsort(-fits)          # 按适应度从高到低排
-    for j in order[:self.elite]:
-        new_pop.append(pop[j].copy())
+order = np.argsort(-fits)              # 按适应度从高到低排
+new_pop = [pop[j].copy() for j in order[:self.elite]]
 ```
-先放本代最优，再按排名补上其余精英。因为 `i_best` 一定在 `order[:2]` 里，
-**所以会重复放一次**——这不是 bug，效果是让最优个体在新种群里有"两份拷贝"，
-下一轮被选中做父代的概率更高（相当于给最强个体加权）。
+现在两个算法都严格保留 `elite` 个种群槽位，不再额外重复插入一次最优个体。
+这使 GA 与 DGA 的精英数量一致，避免对比时 SimpleGA 隐含多保留一个精英。
 
 **如果老师问"精英会不会造成种群单一化"**：答"精英只占 60 个位置里的 2 个，
 其余 58 个全部由交叉变异产生，不会导致单一化；而且末代多样性实测仍有 0.629（普通 GA）"。
@@ -198,11 +194,14 @@ F 改成  [0 1 0 0 1 0 0 1]
 ### 核心方法 2：`_meiosis()` 减数分裂（第 208–211 行）
 
 ```python
-take_b = rng.random(a.size) < 0.5            # 每位抛硬币
-return np.where(take_b, b, a).copy()         # 硬币正面取 B，反面取 A
+if a.size < 2 or rng.random() >= self.pc:
+    return (a if rng.random() < 0.5 else b).copy()
+point = int(rng.integers(1, a.size))
+first, second = (a, b) if rng.random() < 0.5 else (b, a)
+return np.concatenate((first[:point], second[point:])).astype(np.int8, copy=False)
 ```
-**逐位以 50% 概率从 A 或 B 取等位基因，拼出一条单倍体配子。**
-可以这样讲："相当于每个位置都问一次'这个基因是来自爷爷还是奶奶'。"
+配子先随机选择一条同源链作为起始片段，并以 `pc` 概率在随机切点切换到另一条同源链。
+因此 `pc` 真正控制同源染色体之间的重组；`pc=0` 时只从一条链完整取值。
 
 ### 核心方法 3：`_dominant_flip()` 显性翻转（第 213–225 行）⭐
 
@@ -233,26 +232,25 @@ if self.observe and self.stats:
 ```python
 a1, b1, f1 = p1
 a2, b2, f2 = p2
-g1 = self._mutate(self._meiosis(a1, b1, rng), rng)    # 亲本1 的配子 1（减数分裂后变异）
-g2 = self._mutate(self._meiosis(a1, b1, rng), rng)    # 亲本1 的配子 2
-g3 = self._mutate(self._meiosis(a2, b2, rng), rng)    # 亲本2 的配子 1
-g4 = self._mutate(self._meiosis(a2, b2, rng), rng)    # 亲本2 的配子 2
+g11 = self._mutate(self._meiosis(a1, b1, rng), rng)  # 亲本1提供配子
+g12 = self._mutate(self._meiosis(a2, b2, rng), rng)  # 亲本2提供配子
+g21 = self._mutate(self._meiosis(a1, b1, rng), rng)
+g22 = self._mutate(self._meiosis(a2, b2, rng), rng)
 
-c1 = (g1.copy(), g2.copy(), f1.copy())      # 子代1 = 配子1+配子2，F 继承亲本1
-c2 = (g3.copy(), g4.copy(), f2.copy())      # 子代2 = 配子3+配子4，F 继承亲本2
+c1 = (g11, g12, self._inherit_dominance(f1, f2, rng))
+c2 = (g21, g22, self._inherit_dominance(f1, f2, rng, reciprocal=True))
 self._dominant_flip(*c1, rng)               # 子代做显性翻转
 self._dominant_flip(*c2, rng)
 ```
 
 **一句话讲清这个流程**：
-> "每个亲本先通过减数分裂产生两个配子（就是把 A、B 两套方案随机混合成单倍体），
-> 两个亲本的配子两两融合成两个子代，每个子代又变成新的二倍体；
-> **显性标记 F 按血缘继承**——来自亲本 1 的子代继承 F1，来自亲本 2 的继承 F2；
-> 最后对子代做一次显性翻转。"
+> "两个亲本分别进行减数分裂并产生配子；每个子代各从亲本 1 和亲本 2 接收一条配子，
+> 因此两个子代都真正混合了双亲的遗传信息。F 作为独立调控位串也从双亲继承，
+> 并按交叉概率进行重组；最后对子代做显性翻转。"
 
-**为什么显性标记要按血缘继承？**（可能被追问）
-答："如果 F 也随机重置，个体就等于丢掉了'哪套方案更好'的历史信息，
-相当于每次繁殖都把备件库的标签撕了重贴。按血缘继承能保留这种信息。"
+**F 为什么也要重组？**
+答："F 决定杂合位点表达哪条同源链，因此它也是遗传信息的一部分。
+让 F 在双亲之间重组，能避免子代只继承单一亲本的调控模式。"
 
 ### 主循环 `run()` 和父类的差异（第 243–323 行）
 
@@ -353,9 +351,10 @@ SimpleGA（普通 GA）
 DiploidGA（双倍体 GA，继承上面）
     express        a==b ? a : (f==0 ? a : b)      ← 核心一行
     _init          随机生成 (A, B, F) 三条 40 位串
-    _meiosis       逐位 50% 概率从 A 或 B 取 → 配子
+    _meiosis       以 pc 概率单点重组 A/B → 配子
+    _inherit_dominance 以 pc 概率重组双亲 F 串
     _dominant_flip 5% 概率翻转杂合位点的 F
-    _breed         亲本1出2配子 + 亲本2出2配子 → 2 子代，F 按血缘继承
+    _breed         每个子代各接收双亲配子 → 2 个真正双亲来源的子代
     run            主循环同父类，多一步"表达"和多两个多样性记录
 
 公共

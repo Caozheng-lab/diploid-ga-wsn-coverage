@@ -1,0 +1,50 @@
+{
+  "GA": {
+    "ref_coverage": 0.9955555555555553,
+    "mean_before": 0.9934814814814814,
+    "mean_broken": 0.7931851851851853,
+    "mean_loss": 0.20029629629629628,
+    "mean_final": 0.9872592592592593,
+    "std_final": 0.006878705446468162,
+    "mean_recover": 19.862068965517242,
+    "std_recover": 20.38683773196225,
+    "n_recovered": 29,
+    "mean_recover_strict": 47.0,
+    "n_recovered_strict": 12,
+    "mean_eval_cost": 7251.724137931034,
+    "n_runs": 30,
+    "mean_time": 0.11837276666665275
+  },
+  "DGA": {
+    "ref_coverage": 0.9955555555555553,
+    "mean_before": 0.9927407407407406,
+    "mean_broken": 0.8014814814814815,
+    "mean_loss": 0.19125925925925927,
+    "mean_final": 0.9875555555555557,
+    "std_final": 0.005524048589029919,
+    "mean_recover": 22.275862068965516,
+    "std_recover": 13.835504409525873,
+    "n_recovered": 29,
+    "mean_recover_strict": 49.7,
+    "n_recovered_strict": 10,
+    "mean_eval_cost": 7396.551724137931,
+    "n_runs": 30,
+    "mean_time": 0.19502673333342196
+  },
+  "RESTART": {
+    "ref_coverage": null,
+    "mean_before": null,
+    "mean_broken": null,
+    "mean_loss": null,
+    "mean_final": 0.9866666666666667,
+    "std_final": 0.007564115052415676,
+    "mean_recover": null,
+    "std_recover": null,
+    "n_recovered": 0,
+    "mean_recover_strict": null,
+    "n_recovered_strict": 0,
+    "mean_eval_cost": 7260.0,
+    "n_runs": 30,
+    "mean_time": 0.11785944666656481
+  }
+}

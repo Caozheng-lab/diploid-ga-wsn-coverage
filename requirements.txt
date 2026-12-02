@@ -1,0 +1,5 @@
+# 运行 main.py / demo.py 只需要 NumPy
+numpy>=2.0
+
+# 生成图表（make_figures.py）需要 Pillow
+Pillow>=10.0

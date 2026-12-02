@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# 临时文件（实验输出 results/ 是特意保留的，用于复现图表）
+code/tmp/
+*.log
+
+# IDE / 编辑器
+.idea/
+.vscode/
+*.iml
+
+# Windows
+Thumbs.db
+desktop.ini
+*.lnk
+
+# 报告类产物（含个人信息，不入库）
+*.docx
+*.doc
+*.pdf
+*.ppt
+*.pptx
